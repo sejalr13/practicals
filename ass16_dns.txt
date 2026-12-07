@@ -1,0 +1,16 @@
+javac dns.java
+PS C:\Users\Sejal\Documents\CN\ass16> java dns
+===== DNS LOOKUP =====
+1. URL to IP Address
+2. IP Address to URL
+Enter your choice: 1
+Enter website URL: google.com
+IP Address: 172.217.24.14
+PS C:\Users\Sejal\Documents\CN\ass16> java dns
+===== DNS LOOKUP =====
+1. URL to IP Address
+2. IP Address to URL
+Enter your choice: 2
+Enter IP Address: 8.8.8.8
+Host Name: dns.google
+PS C:\Users\Sejal\Documents\CN\ass16> 
