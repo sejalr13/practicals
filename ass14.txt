@@ -1,0 +1,22 @@
+14.	Analyze packet formats of Ethernet, IP, TCP and UDP captured using Wireshark/Fiddler for traffic analysis tool in peer to peer mode for wired and wireless networks. 3. Procedure
+Step 1: Open Wireshark.
+
+Step 2: Select the network interface:
+- Wired network: Ethernet
+- Wireless network: Wi-Fi
+- Same laptop testing: Npcap Loopback Adapter
+Step 3: Click Start Capture.
+
+Step 4: Generate network traffic by:
+- Opening a website (TCP/HTTPS).
+- Sending a ping to another computer (IP/ICMP).
+- Running your TCP practical.
+- Running your UDP file-transfer practical.
+Step 5: Stop the capture and apply the following display filters.
+Protocol	Wireshark filter
+Ethernet	eth
+IP	ip
+TCP	tcp
+UDP	udp
+perform this with assignment 10
+just need to analyze 

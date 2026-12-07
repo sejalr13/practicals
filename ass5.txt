@@ -1,0 +1,225 @@
+5)	Write a program to simulate One Bit ARQ of Sliding Window Protocol in peer to peer mode and demonstrate the packets captured traces using Wireshark Packet Analyzer Tool for peer to peer mode. 
+
+
+#include <iostream>
+#include <string>
+#include <thread>
+#include <chrono>
+#include <winsock2.h>
+
+#pragma comment(lib, "ws2_32.lib")
+
+using namespace std;
+
+const int PORT = 5000;
+const int TOTAL = 3;
+
+// Receiver function
+void receiver(SOCKET server)
+{
+    char buffer[1024];
+
+    int expected = 0;
+    int received = 0;
+    bool dropFirst = true;
+
+    cout << "\n--- RECEIVER STARTED ---\n";
+
+    while (received < TOTAL)
+    {
+        sockaddr_in client;
+        int len = sizeof(client);
+
+        int n = recvfrom(server, buffer, sizeof(buffer),
+                         0, (sockaddr*)&client, &len);
+
+        if (n == SOCKET_ERROR)
+            continue;
+
+        string packet(buffer, n);
+
+        if (packet[0] != 'D')
+            continue;
+
+        int seq = packet[2] - '0';
+        string message = packet.substr(4);
+
+        cout << "\nReceived DATA packet: " << packet << endl;
+
+        // Simulate loss of first packet
+        if (dropFirst)
+        {
+            cout << "Packet lost! No ACK sent.\n";
+            dropFirst = false;
+            continue;
+        }
+
+        if (seq == expected)
+        {
+            cout << "Frame accepted: " << message << endl;
+
+            received++;
+            expected = 1 - expected;
+        }
+        else
+        {
+            cout << "Duplicate frame received.\n";
+        }
+
+        // Send acknowledgement
+        string ack = "A|" + to_string(seq);
+
+        sendto(server, ack.c_str(), ack.length(), 0,
+               (sockaddr*)&client, len);
+
+        cout << "ACK sent: " << ack << endl;
+    }
+
+    cout << "\nReceiver completed successfully.\n";
+}
+
+// Sender function
+void sender(SOCKET client)
+{
+    sockaddr_in server;
+
+    server.sin_family = AF_INET;
+    server.sin_port = htons(PORT);
+    server.sin_addr.s_addr = inet_addr("127.0.0.1");
+
+    // Set timeout
+    DWORD timeout = 2000;
+
+    setsockopt(client, SOL_SOCKET, SO_RCVTIMEO,
+               (char*)&timeout, sizeof(timeout));
+
+    string messages[TOTAL] =
+    {
+        "Hello",
+        "Computer Networks",
+        "One Bit ARQ"
+    };
+
+    int seq = 0;
+
+    cout << "\n--- SENDER STARTED ---\n";
+
+    for (int i = 0; i < TOTAL; i++)
+    {
+        bool ackReceived = false;
+        int attempts = 0;
+
+        while (!ackReceived)
+        {
+            attempts++;
+
+            string packet =
+                "D|" + to_string(seq) + "|" + messages[i];
+
+            // Send data packet
+            sendto(client, packet.c_str(), packet.length(), 0,
+                   (sockaddr*)&server, sizeof(server));
+
+            cout << "\nSending frame: " << packet << endl;
+
+            char buffer[1024];
+
+            sockaddr_in receiverAddr;
+            int len = sizeof(receiverAddr);
+
+            int n = recvfrom(client, buffer, sizeof(buffer),
+                             0, (sockaddr*)&receiverAddr, &len);
+
+            if (n == SOCKET_ERROR)
+            {
+                cout << "Timeout! Retransmitting frame...\n";
+                continue;
+            }
+
+            string ack(buffer, n);
+
+            cout << "ACK received: " << ack << endl;
+
+            if (ack == "A|" + to_string(seq))
+            {
+                cout << "Frame " << seq
+                     << " successfully acknowledged.\n";
+
+                ackReceived = true;
+            }
+        }
+
+        // Alternate sequence number
+        seq = 1 - seq;
+    }
+
+    cout << "\nAll frames transmitted successfully!\n";
+}
+
+int main()
+{
+    WSADATA wsa;
+
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0)
+    {
+        cout << "Winsock initialization failed!\n";
+        return 1;
+    }
+
+    // Create receiver socket
+    SOCKET server = socket(AF_INET, SOCK_DGRAM, 0);
+
+    sockaddr_in address;
+
+    address.sin_family = AF_INET;
+    address.sin_port = htons(PORT);
+    address.sin_addr.s_addr = inet_addr("127.0.0.1");
+
+    if (bind(server, (sockaddr*)&address,
+             sizeof(address)) == SOCKET_ERROR)
+    {
+        cout << "Receiver socket binding failed!\n";
+        closesocket(server);
+        WSACleanup();
+        return 1;
+    }
+
+    // Create sender socket
+    SOCKET client = socket(AF_INET, SOCK_DGRAM, 0);
+
+    cout << "====================================\n";
+    cout << "       ONE BIT ARQ PROTOCOL\n";
+    cout << "====================================\n";
+
+    // Start receiver in separate thread
+    thread receiverThread(receiver, server);
+
+    this_thread::sleep_for(chrono::milliseconds(500));
+
+    // Start sender
+    sender(client);
+
+    receiverThread.join();
+
+    closesocket(client);
+    closesocket(server);
+
+    WSACleanup();
+
+    cout << "\nProgram terminated successfully.\n";
+
+    return 0;
+}
+
+
+
+================================================================
+Open the terminal and compile:
+g++ -std=c++17 arq.cpp -o arq.exe -lws2_32 -pthread
+
+Run:
+.\arq.exe
+================================================
+Apply the filter
+In Wireshark's display filter bar, enter:
+udp.port == 5000

@@ -1,0 +1,255 @@
+6)	Write a program to simulate Go back N of Sliding Window Protocol in peer to peer mode and demonstrate the packets captured traces using Wireshark Packet Analyzer Tool for peer to peer mode. 
+
+
+#include <iostream>
+#include <string>
+#include <thread>
+#include <chrono>
+#include <winsock2.h>
+
+#pragma comment(lib, "ws2_32.lib")
+
+using namespace std;
+
+const int PORT = 5001;
+const int TOTAL = 8;
+const int WINDOW_SIZE = 4;
+const int SEQ_MOD = 8;
+
+// Receiver function
+void receiver(SOCKET server)
+{
+    char buffer[1024];
+
+    int expected = 0;
+    int received = 0;
+    bool dropFrame = true;
+
+    cout << "\n--- RECEIVER STARTED ---\n";
+
+    while (received < TOTAL)
+    {
+        sockaddr_in client;
+        int len = sizeof(client);
+
+        int n = recvfrom(server, buffer, sizeof(buffer),
+                         0, (sockaddr*)&client, &len);
+
+        if (n == SOCKET_ERROR)
+            continue;
+
+        string packet(buffer, n);
+
+        if (packet.substr(0, 2) != "D|")
+            continue;
+
+        size_t separator = packet.find('|', 2);
+
+        int seq = stoi(packet.substr(2, separator - 2));
+        string message = packet.substr(separator + 1);
+
+        cout << "\nReceived frame: " << packet << endl;
+
+        // Simulate loss of first transmission of frame 2
+        if (seq == 2 && dropFrame)
+        {
+            cout << "Frame 2 lost! No ACK sent.\n";
+            dropFrame = false;
+            continue;
+        }
+
+        if (seq == expected)
+        {
+            cout << "Frame accepted: " << message << endl;
+
+            expected = (expected + 1) % SEQ_MOD;
+            received++;
+        }
+        else
+        {
+            cout << "Out-of-order frame discarded!\n";
+        }
+
+        // Send cumulative ACK (next expected sequence number)
+        string ack = "A|" + to_string(expected);
+
+        sendto(server, ack.c_str(), ack.length(), 0,
+               (sockaddr*)&client, len);
+
+        cout << "Cumulative ACK sent: " << ack << endl;
+    }
+
+    cout << "\nAll frames received successfully!\n";
+}
+
+// Sender function
+void sender(SOCKET client)
+{
+    sockaddr_in server;
+
+    server.sin_family = AF_INET;
+    server.sin_port = htons(PORT);
+    server.sin_addr.s_addr = inet_addr("127.0.0.1");
+
+    // Set timeout of 2 seconds
+    DWORD timeout = 2000;
+
+    setsockopt(client, SOL_SOCKET, SO_RCVTIMEO,
+               (char*)&timeout, sizeof(timeout));
+
+    string messages[TOTAL] =
+    {
+        "Frame Zero",
+        "Frame One",
+        "Frame Two",
+        "Frame Three",
+        "Frame Four",
+        "Frame Five",
+        "Frame Six",
+        "Frame Seven"
+    };
+
+    int base = 0;
+    int nextSeq = 0;
+
+    cout << "\n--- SENDER STARTED ---\n";
+    cout << "Window Size: " << WINDOW_SIZE << endl;
+
+    while (base < TOTAL)
+    {
+        // Send all frames within the current window
+        while (nextSeq < TOTAL &&
+               nextSeq < base + WINDOW_SIZE)
+        {
+            int seq = nextSeq % SEQ_MOD;
+
+            string packet =
+                "D|" + to_string(seq) + "|" + messages[nextSeq];
+
+            sendto(client, packet.c_str(), packet.length(), 0,
+                   (sockaddr*)&server, sizeof(server));
+
+            cout << "\nSending frame: " << seq
+                 << " (" << messages[nextSeq] << ")" << endl;
+
+            nextSeq++;
+        }
+
+        // Wait for cumulative ACK
+        char buffer[1024];
+
+        sockaddr_in receiverAddr;
+        int len = sizeof(receiverAddr);
+
+        int n = recvfrom(client, buffer, sizeof(buffer),
+                         0, (sockaddr*)&receiverAddr, &len);
+
+        if (n == SOCKET_ERROR)
+        {
+            cout << "\nTIMEOUT OCCURRED!\n";
+            cout << "Go-Back-N: Retransmitting outstanding frames...\n";
+
+            nextSeq = base;
+            continue;
+        }
+
+        string ack(buffer, n);
+
+        if (ack.substr(0, 2) != "A|")
+            continue;
+
+        int ackNo = stoi(ack.substr(2));
+
+        // Calculate cumulative ACK advancement
+        int advance = (ackNo - (base % SEQ_MOD) + SEQ_MOD)
+                      % SEQ_MOD;
+
+        if (advance > 0 && advance <= WINDOW_SIZE &&
+            base + advance <= nextSeq)
+        {
+            cout << "ACK received: " << ackNo << endl;
+
+            base += advance;
+
+            cout << "Sliding window moved. New base: "
+                 << base << endl;
+        }
+        else
+        {
+            cout << "Duplicate or invalid ACK received: "
+                 << ackNo << endl;
+        }
+    }
+
+    cout << "\nAll frames transmitted successfully!\n";
+}
+
+int main()
+{
+    WSADATA wsa;
+
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0)
+    {
+        cout << "Winsock initialization failed!\n";
+        return 1;
+    }
+
+    // Create receiver socket
+    SOCKET server = socket(AF_INET, SOCK_DGRAM, 0);
+
+    sockaddr_in address;
+
+    address.sin_family = AF_INET;
+    address.sin_port = htons(PORT);
+    address.sin_addr.s_addr = inet_addr("127.0.0.1");
+
+    if (bind(server, (sockaddr*)&address,
+             sizeof(address)) == SOCKET_ERROR)
+    {
+        cout << "Receiver socket binding failed!\n";
+        closesocket(server);
+        WSACleanup();
+        return 1;
+    }
+
+    // Create sender socket
+    SOCKET client = socket(AF_INET, SOCK_DGRAM, 0);
+
+    cout << "====================================\n";
+    cout << "     GO-BACK-N ARQ PROTOCOL\n";
+    cout << "====================================\n";
+
+    // Start receiver thread
+    thread receiverThread(receiver, server);
+
+    this_thread::sleep_for(chrono::milliseconds(500));
+
+    // Start sender
+    sender(client);
+
+    receiverThread.join();
+
+    closesocket(client);
+    closesocket(server);
+
+    WSACleanup();
+
+    cout << "\nProgram terminated successfully.\n";
+
+    return 0;
+}
+
+==================================================================
+Compile using:
+g++ -std=c++17 gbn.cpp -o gbn.exe -lws2_32 -pthread
+
+Run:
+.\gbn.exe
+==================================================================
+Apply the display filter
+Enter:
+udp.port == 5001
+=================================================================
+Run your C++ program
+Go to VS Code and run:
+.\gbn.exe
